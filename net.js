@@ -86,13 +86,14 @@ function lineup() {
   return NET.roster.map(([s, c]) => [s, s === NET.slot ? myChar() : c]);
 }
 function lobbyStage() { return clamp(NET.role === 'host' ? save.stage | 0 : NET.stage | 0, 0, STAGES.length - 1); }
-function sendRoster() { if (NET.role === 'host') netSend({ t: 'roster', pl: lineup(), st: lobbyStage() }); }
+function lobbyHard() { return NET.role === 'host' ? playHard() : !!NET.hard; }
+function sendRoster() { if (NET.role === 'host') netSend({ t: 'roster', pl: lineup(), st: lobbyStage(), hd: lobbyHard() ? 1 : 0 }); }
 function showLobby() {
   if (!NET.ws) { netLeave(); showTitle(); return; }
   state = 'lobby'; run = null;
   NET.inGame = false; NETQ.on = false; hooks.guest = null;
   const host = NET.role === 'host';
-  if (host && !stageUnlocked(save.stage | 0)) save.stage = 0;
+  if (host && !playHard() && !stageUnlocked(save.stage | 0)) save.stage = 0;
   $('lCode').textContent = NET.code;
   const L = lineup();
   let rows = '';
@@ -102,7 +103,7 @@ function showLobby() {
   }
   $('lPlayers').innerHTML = rows;
   const si = lobbyStage(), S = STAGES[si];
-  $('lStage').innerHTML = `<div class="dim" style="font-size:12px">스테이지</div><div style="font-weight:700;font-size:17px;margin-top:2px">STAGE ${si + 1} · ${S.name}</div><div class="dim" style="font-size:12px;margin-top:2px">${S.desc}</div>`;
+  $('lStage').innerHTML = `<div class="dim" style="font-size:12px">스테이지</div><div style="font-weight:700;font-size:17px;margin-top:2px">STAGE ${si + 1} · ${S.name}${lobbyHard() ? ' <span style="color:#ff7050">🔥하드</span>' : ''}</div><div class="dim" style="font-size:12px;margin-top:2px">${S.desc}</div>`;
   $('bLStage').style.display = host ? 'block' : 'none';
   $('bLStart').style.display = host ? 'block' : 'none';
   const n = L.length;
@@ -127,12 +128,12 @@ on('bLStart', () => {
   if (NET.role !== 'host') return;
   const slots = peerSlots().filter(s => NET.peers[s].char);
   if (!slots.length) return;
-  const si = lobbyStage();
+  const si = lobbyStage(), hard = lobbyHard();
   const list = [{ char: myChar(), power: myPower(), ctrl: 'local', slot: 0 }]
     .concat(slots.map(s => ({ char: NET.peers[s].char, power: NET.peers[s].power, ctrl: 'remote', slot: s })));
   const chars = list.map(o => o.char);
-  list.forEach((o, i) => { if (i) netSend({ t: 'start', chars, me: i, st: si }, o.slot); });
-  startRun(list, si);
+  list.forEach((o, i) => { if (i) netSend({ t: 'start', chars, me: i, st: si, hd: hard ? 1 : 0 }, o.slot); });
+  startRun(list, si, hard);
   for (const G of remotes()) {
     const pr = NET.peers[G.slot];
     G.vw = pr.vw; G.vh = pr.vh; G.tx = G.x; G.ty = G.y;
@@ -198,7 +199,7 @@ function onMsg(m) {
     case 'roster':
       if (NET.role !== 'guest' || !Array.isArray(m.pl)) break;
       NET.roster = m.pl.filter(a => Array.isArray(a) && CHARS.some(c => c.id === a[1])).slice(0, MAX_PLAYERS).map(a => [a[0] | 0, a[1]]);
-      NET.stage = clamp(m.st | 0, 0, STAGES.length - 1);
+      NET.stage = clamp(m.st | 0, 0, STAGES.length - 1); NET.hard = !!m.hd;
       if (state === 'lobby') showLobby();
       break;
     case 'busy': netLeave(); showMp(); mpMsg('이미 게임이 진행 중인 방이에요'); break;
@@ -366,11 +367,11 @@ function hostTick(dt) {
 // ============================================================
 // guest side
 // ============================================================
-function guestRun(chars, me, si) {
+function guestRun(chars, me, si, hard) {
   eid = 0;
   GROUND = makeGround(si);
   run = {
-    si, S: STAGES[si],
+    si, hard: !!hard, S: stageDef(si, hard),
     t: 0, kills: 0, gold: 0, level: 1, xp: 0, xpNext: 5,
     players: chars.map((c, i) => makePlayer(i, c, {}, i === me ? 'local' : 'remote')),
     enemies: [], projs: [], gems: [], pickups: [], props: [], parts: [], nums: [], fx: [], timers: [],
@@ -392,7 +393,7 @@ function guestMsg(m) {
     case 'start':
       if (!Array.isArray(m.chars) || m.chars.length < 2 || m.chars.length > MAX_PLAYERS) break;
       if (!(m.me >= 1 && m.me < m.chars.length)) break;
-      guestRun(m.chars, m.me | 0, clamp(m.st | 0, 0, STAGES.length - 1));
+      guestRun(m.chars, m.me | 0, clamp(m.st | 0, 0, STAGES.length - 1), !!m.hd);
       if (save.supply) { save.supply = 0; persist(); }
       NET.inGame = true;
       hooks.guest = guestUpdate;

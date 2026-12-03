@@ -183,13 +183,13 @@ function makePlayer(idx, charId, power, ctrl) {
   };
 }
 // list: [{ char, power, ctrl: 'local' | 'remote' | 'bot' }]
-function newRun(list, si = 0) {
+function newRun(list, si = 0, hard = false) {
   if (typeof list === 'string') list = [{ char: list, power: save.power, ctrl: 'local' }];
   eid = 0; pid = 0;
   si = clamp(si | 0, 0, STAGES.length - 1);
   GROUND = makeGround(si);
   run = {
-    si, S: STAGES[si], events: stageEvents(STAGES[si]), metT: 4, hazards: [],
+    si, hard: !!hard, S: stageDef(si, hard), events: stageEvents(STAGES[si]), metT: 4, hazards: [],
     t: 0, kills: 0, gold: 0, level: 1, xp: 0, xpNext: 5,
     players: list.map((o, i) => Object.assign(makePlayer(i, o.char, o.power, o.ctrl), { slot: o.slot || 0 })),
     enemies: [], projs: [], gems: [], pickups: [], props: [], parts: [], nums: [], fx: [], timers: [],
@@ -425,6 +425,7 @@ function spawnEnemy(type, o = {}) {
     if (o.legend) { e.legend = true; e.hp = REAPER_LEGEND_HP; e.name = '💀 사신'; }
     else e.immortal = true;
   }
+  if (S.hard && type !== 'reaper') { e.hp *= HARD.hp; e.dmg *= HARD.dmg; }
   e.maxHp = e.hp;
   run.enemies.push(e);
   return e;
@@ -1624,6 +1625,7 @@ function drawHud() {
   hudText('LV ' + R.level, W - 8 * d, top + d + bh / 2, 11, '#fff', 'right');
   // timer
   hudText(fmtTime(R.t), W / 2, top + 30 * d, 20, R.cleared ? '#ffd040' : '#ffffff', 'center');
+  if (R.hard) hudText('🔥 HARD', W / 2, top + 46 * d, 10, '#ff7050', 'center');
   // kills & gold
   hudText('☠ ' + R.kills, W - 8 * d, top + 26 * d, 12, '#e8e0f0', 'right');
   hudText('● ' + Math.floor(R.gold * (st.greed || 1)), W - 8 * d, top + 42 * d, 12, '#ffd040', 'right');

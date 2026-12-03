@@ -116,8 +116,9 @@ on('bGo', () => {
   if (charPickMode) { const f = charPickMode; charPickMode = null; f(c.id); return; }
   showStages(si => { if (si === null) showChars(); else startRun(c.id, si); });
 });
-function startRun(id, si = save.stage) {
-  newRun(typeof id === 'string' ? [{ char: id, power: myPower(), ctrl: 'local' }] : id, si);
+function playHard() { return !!save.hardSel && hardUnlocked(); }
+function startRun(id, si = save.stage, hard = playHard()) {
+  newRun(typeof id === 'string' ? [{ char: id, power: myPower(), ctrl: 'local' }] : id, si, hard);
   if (save.supply) { save.supply = 0; persist(); }
   state = 'play';
   input.active = false;
@@ -144,17 +145,24 @@ function stageThumb(i) {
 function showStages(cb) {
   stagePick = cb;
   if (!stageUnlocked(save.stage | 0)) save.stage = 0;
+  const hard = playHard(), recs = hard ? save.hard : save.stages;
+  // normal / hard switch, shown once every stage has been cleared
+  $('stageMode').innerHTML = hardUnlocked()
+    ? `<button class="btn small${hard ? '' : ' on'}" data-m="0">일반</button><button class="btn small hard${hard ? ' on' : ''}" data-m="1">🔥 하드</button>`
+    + `<div class="dim center" style="font-size:11px;width:100%;margin-top:4px">${hard ? '몬스터 체력 ×2.2 · 공격력 ×1.6 · 수 ×1.35 · 보상 골드 ×2' : '모든 스테이지를 정복해 하드모드가 열렸어요!'}</div>`
+    : '';
+  $('stageMode').querySelectorAll('button').forEach(b => b.onclick = () => { sfx.click(); save.hardSel = b.dataset.m === '1'; persist(); showStages(stagePick); });
   const box = $('stageList');
   box.innerHTML = STAGES.map((S, i) => {
-    const open = stageUnlocked(i), rec = save.stages[i] || {};
-    const status = !open ? '🔒 이전 스테이지를 클리어하면 열려요' : rec.clear ? `<span class="gold-t">★ 클리어</span> · 최고 ${fmtTime(rec.best || 0)}` : rec.best ? `최고 ${fmtTime(rec.best)}` : '도전 가능!';
-    return `<div class="stg${open ? '' : ' lock'}${i === (save.stage | 0) ? ' sel' : ''}" data-i="${i}">
+    const open = hard || stageUnlocked(i), rec = recs[i] || {};
+    const status = !open ? '🔒 이전 스테이지를 클리어하면 열려요' : rec.clear ? `<span class="gold-t">★ ${hard ? '하드 ' : ''}클리어</span> · 최고 ${fmtTime(rec.best || 0)}` : rec.best ? `최고 ${fmtTime(rec.best)}` : '도전 가능!';
+    return `<div class="stg${open ? '' : ' lock'}${hard ? ' hard' : ''}${i === (save.stage | 0) ? ' sel' : ''}" data-i="${i}">
       <img src="${stageThumb(i)}" alt="">
-      <div style="flex:1"><div class="no">STAGE ${i + 1} · 보상 ×${stageGoldMul(i).toFixed(1)}</div><div class="t">${S.name}</div><div class="d">${open ? S.desc : '???'}</div><div class="d">${status}</div></div></div>`;
+      <div style="flex:1"><div class="no">STAGE ${i + 1}${hard ? ' · 🔥 하드' : ''} · 보상 ×${stageGoldMul(i, hard).toFixed(1)}</div><div class="t">${S.name}</div><div class="d">${open ? S.desc : '???'}</div><div class="d">${status}</div></div></div>`;
   }).join('');
   [...box.children].forEach(el => el.onclick = () => {
     const i = +el.dataset.i;
-    if (!stageUnlocked(i)) return;
+    if (!hard && !stageUnlocked(i)) return;
     sfx.click();
     save.stage = i; persist();
     const f = stagePick; stagePick = null;
@@ -165,7 +173,7 @@ function showStages(cb) {
   if (sel) sel.scrollIntoView({ block: 'center' });
 }
 on('bStageBack', () => { const f = stagePick; stagePick = null; if (f) f(null); else showTitle(); });
-function stageGoldMul(i) { return 1 + i * 0.3; }
+function stageGoldMul(i, hard) { return (1 + i * 0.3) * (hard ? HARD.gold : 1); }
 
 // ============================================================
 // shop
@@ -562,7 +570,7 @@ function gameOver(note) {
   input.active = false;
   use(me);
   if (NET.role === 'host') netGameOver();
-  const mul = stageGoldMul(R.si);
+  const mul = stageGoldMul(R.si, R.hard);
   const bonus = Math.floor(R.t / 60) * 10 * st.greed * mul;
   const gold = R.gold * st.greed * mul;
   const earned = Math.floor(gold + bonus);
@@ -571,22 +579,27 @@ function gameOver(note) {
   const id = R.char.id;
   save.best[id] = Math.max(save.best[id] || 0, Math.floor(R.t));
   if (R.cleared) save.clears[id] = true;
-  const rec = save.stages[R.si] || (save.stages[R.si] = {});
+  const recs = R.hard ? save.hard : save.stages;
+  const rec = recs[R.si] || (recs[R.si] = {});
   rec.best = Math.max(rec.best || 0, Math.floor(R.t));
   const newly = R.cleared && !rec.clear;
+  const hardWas = hardUnlocked();
   if (R.cleared) rec.clear = true;
+  const hardNew = !hardWas && hardUnlocked();
   const next = STAGES[R.si + 1];
-  if (newly && next) save.stage = R.si + 1;
+  if (newly && next && (!R.hard || !save.hard[R.si + 1] || !save.hard[R.si + 1].clear)) save.stage = R.si + 1;
   persist();
   if (SIM) return;
-  $('rTitle').textContent = note || (R.cleared ? `★ ${R.S.name} 클리어! ★` : '쓰러졌다…');
+  $('rTitle').textContent = note || (R.cleared ? `★ ${R.S.name} ${R.hard ? '하드 ' : ''}클리어! ★` : '쓰러졌다…');
   $('rTitle').style.color = R.cleared ? '#ffd040' : '#ff8090';
   $('rStats').innerHTML = [
-    ['스테이지', `${R.si + 1}. ${R.S.name}`], ['캐릭터', R.char.name], ['생존 시간', fmtTime(R.t)], ['레벨', R.level], ['처치', R.kills],
+    ['스테이지', `${R.si + 1}. ${R.S.name}${R.hard ? ' 🔥하드' : ''}`], ['캐릭터', R.char.name], ['생존 시간', fmtTime(R.t)], ['레벨', R.level], ['처치', R.kills],
     ['획득 골드', `<span class="gold-t">● ${Math.floor(gold)}</span>`], ['생존 보너스', `<span class="gold-t">● ${Math.floor(bonus)}</span>`],
     ['합계', `<span class="gold-t">● ${earned}</span>`],
   ].map(([a, b]) => `<div class="stat"><span class="dim">${a}</span><b>${b}</b></div>`).join('')
-    + (newly && next ? `<div class="center gold-t" style="margin-top:8px;font-weight:700">🔓 새 스테이지 열림: STAGE ${R.si + 2} ${next.name}</div>` : newly ? '<div class="center gold-t" style="margin-top:8px;font-weight:700">👑 모든 스테이지를 정복했어요!</div>' : '');
+    + (newly && next && !R.hard ? `<div class="center gold-t" style="margin-top:8px;font-weight:700">🔓 새 스테이지 열림: STAGE ${R.si + 2} ${next.name}</div>` : '')
+    + (hardNew ? '<div class="center gold-t" style="margin-top:8px;font-weight:700">👑 모든 스테이지를 정복했어요!<br><span style="color:#ff7050">🔥 모든 스테이지의 하드모드가 열렸어요!</span></div>' : '')
+    + (R.hard && newly && STAGES.every((S, i) => save.hard[i] && save.hard[i].clear) ? '<div class="center" style="margin-top:8px;font-weight:700;color:#ff7050">🔥 하드모드 완전 정복! 🔥</div>' : '');
   const rows = R.weapons.map(w => ({ w, d: me.dmgBy[w.id] || 0 })).sort((a, b) => b.d - a.d);
   $('rDmg').innerHTML = '<div class="dim center" style="font-size:12px;margin-bottom:4px">무기별 피해량</div>' + rows.map(({ w, d }) =>
     `<div class="recipe"><img class="ico sm" src="${weaponIcon(w.id, w.evo)}" alt=""><div class="nm"><b>${weaponName(w)}</b> <span class="dim">Lv${w.lvl}</span></div><b>${Math.round(d).toLocaleString()}</b></div>`).join('');
@@ -596,7 +609,7 @@ function gameOver(note) {
   show('result');
   if (R.cleared) sfx.win(); else sfx.lose();
 }
-on('bAgain', () => { if (NET.role) showLobby(); else startRun(run.char.id, run.nextSi); });
+on('bAgain', () => { if (NET.role) showLobby(); else startRun(run.char.id, run.nextSi, run.hard); });
 on('bMenu', () => { if (NET.role) netLeave(); showTitle(); });
 
 // ============================================================
@@ -681,13 +694,13 @@ function simBot(P = run.me) {
   if (P === run.me) input.bot = [fx / l, fy / l];
   else P.bot = [fx / l, fy / l];
 }
-function runSim(charId, powered, duo, si = 0) {
+function runSim(charId, powered, duo, si = 0, hard = false) {
   const saved = save;
   save = loadSave(); save.sound = false;
   if (powered) for (const p of POWERUPS) save.power[p.id] = Math.min(p.max, powered === true ? 2 : powered);
   const list = [{ char: charId, power: save.power, ctrl: 'local' }];
   if (duo) for (const d of duo.split(',')) list.push({ char: d, power: save.power, ctrl: 'bot' });
-  newRun(list, si);
+  newRun(list, si, hard);
   state = 'play';
   let steps = 0, nextSnap = 60;
   const dt = 1 / 30, snaps = [];
@@ -697,7 +710,7 @@ function runSim(charId, powered, duo, si = 0) {
     update(dt); if (run.me.pending) simPick(); steps++;
     if (run.t >= nextSnap) { nextSnap += 60; snaps.push(`${Math.round(run.t / 60)}m L${run.level} k${run.kills} e${run.enemies.length} dmgIn${Math.round(run.taken || 0)}`); }
   }
-  const out = { stage: si + 1, char: charId + (duo ? '+' + duo : ''), powered, t: Math.round(run.t), lv: run.level, kills: run.kills, gold: Math.round(run.gold), cleared: run.cleared, legend: run.legendDown ? 'slain' : run.bossBar && run.bossBar.legend ? Math.round(run.bossBar.hp) : '-', secrets: { map: run.mapAt, treasure: run.treasure ? 1 : 0, npc: run.npc ? run.npc.id : run.npcAt }, gold_save: save.gold, chars: Object.keys(save.chars).join(','), weapons: run.players.map(p => p.weapons.map(w => w.id + (w.evo2 ? '**' : w.evo ? '*' : w.lvl)).join(',')).join(' | '), takenBy: run.takenBy, snaps, dmg: Object.fromEntries(Object.entries(run.me.dmgBy).map(([k, v]) => [k, Math.round(v)])) };
+  const out = { stage: si + 1 + (hard ? 'H' : ''), char: charId + (duo ? '+' + duo : ''), powered, t: Math.round(run.t), lv: run.level, kills: run.kills, gold: Math.round(run.gold), cleared: run.cleared, legend: run.legendDown ? 'slain' : run.bossBar && run.bossBar.legend ? Math.round(run.bossBar.hp) : '-', secrets: { map: run.mapAt, treasure: run.treasure ? 1 : 0, npc: run.npc ? run.npc.id : run.npcAt }, gold_save: save.gold, chars: Object.keys(save.chars).join(','), weapons: run.players.map(p => p.weapons.map(w => w.id + (w.evo2 ? '**' : w.evo ? '*' : w.lvl)).join(',')).join(' | '), takenBy: run.takenBy, snaps, dmg: Object.fromEntries(Object.entries(run.me.dmgBy).map(([k, v]) => [k, Math.round(v)])) };
   save = saved;
   input.bot = null;
   return out;
@@ -718,7 +731,7 @@ if (SIM) {
   const duo = qs.get('duo');
   const stages = (qs.get('stages') || '1').split(',').map(n => (+n || 1) - 1);
   const pws = (qs.get('pw') || '0,2').split(',').map(Number);
-  for (const si of stages) for (const c of chars) for (const pw of pws) res.push(runSim(c, pw, duo, si));
+  for (const si of stages) for (const c of chars) for (const pw of pws) res.push(runSim(c, pw, duo, si, qs.get('hard') === '1'));
   const pre = document.createElement('pre');
   pre.id = 'simout';
   pre.textContent = JSON.stringify(res);

@@ -63,20 +63,27 @@ let GROUND = makeGround(0);
 // ============================================================
 // audio (tiny synth)
 // ============================================================
-let actx = null;
+let actx = null, sfxBus = null, musicBus = null;
+const MUSIC_VOL = 0.9;
+// one context for both: sound effects and background music each get their own bus (music.js)
 function audio() {
-  if (!save.sound || SIM) return null;
-  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+  if ((!save.sound && !save.bgm) || SIM) return null;
+  if (!actx) {
+    try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; }
+    sfxBus = actx.createGain(); sfxBus.connect(actx.destination);
+    musicBus = actx.createGain(); musicBus.gain.value = 0; musicBus.connect(actx.destination);
+  }
   if (actx.state === 'suspended') actx.resume();
   return actx;
 }
 function tone(freq, dur, type = 'square', vol = 0.05, slide = 0, delay = 0) {
+  if (!save.sound) return;
   const a = audio(); if (!a) return;
   const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
   o.type = type; o.frequency.setValueAtTime(freq, t);
   if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+  o.connect(g); g.connect(sfxBus); o.start(t); o.stop(t + dur + 0.02);
 }
 const sfxT = {};
 function throttle(k, ms) { const n = performance.now(); if (sfxT[k] && n - sfxT[k] < ms) return false; sfxT[k] = n; return true; }
@@ -97,6 +104,13 @@ const sfx = {
   pick() { tone(660, 0.08, 'square', 0.04); tone(880, 0.1, 'square', 0.04, 0, 0.07); },
   boss() { [196, 185, 175, 165].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.05, 0, i * 0.22)); },
   click() { tone(440, 0.04, 'square', 0.03); },
+  heal() { tone(523, 0.1, 'sine', 0.05); tone(784, 0.16, 'sine', 0.05, 0, 0.08); },
+  freeze() { tone(2400, 0.35, 'sine', 0.035, -1600); tone(3200, 0.25, 'triangle', 0.02, -2000, 0.05); },
+  evo() { [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, 0.22, 'triangle', 0.05, 0, i * 0.06)); tone(2637, 0.5, 'sine', 0.03, 0, 0.32); },
+  down() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.22, 'sawtooth', 0.04, -20, i * 0.16)); },
+  clear() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.16, 'square', 0.04, 0, i * 0.12)); tone(1047, 0.6, 'square', 0.04, 0, 0.5); tone(1319, 0.6, 'triangle', 0.04, 0, 0.5); },
+  win() { [523, 659, 784].forEach((f, i) => tone(f, 0.12, 'square', 0.04, 0, i * 0.1)); [1047, 1319].forEach(f => tone(f, 0.7, 'triangle', 0.045, 0, 0.32)); },
+  lose() { [392, 370, 349, 294].forEach((f, i) => tone(f, i === 3 ? 0.8 : 0.3, 'triangle', 0.05, 0, i * 0.3)); },
 };
 function vibrate(ms) { if (save.vibe && navigator.vibrate && !SIM) try { navigator.vibrate(ms); } catch (e) { /* ignore */ } }
 
@@ -482,7 +496,7 @@ function triggerEvent(ev) {
     for (const e of R.enemies) { e.dead = true; e.silent = true; }
     R.flashT = 0.5;
     banner(`${R.S.name} 클리어! 사신이 깨어났다…`, '#ffd040', 5);
-    sfx.boss();
+    sfx.clear();
   }
 }
 // global banner (everyone sees it) / personal banner (only the acting player)
@@ -617,7 +631,7 @@ function collectPickup(p) {
   const R = run, P = R.player;
   switch (p.type) {
     case 'coin': case 'bag': R.gold += p.v; sfx.coin(); break;
-    case 'chicken': P.hp = Math.min(st.maxHp, P.hp + 30); sfx.pick(); break;
+    case 'chicken': P.hp = Math.min(st.maxHp, P.hp + 30); sfx.heal(); break;
     case 'magnet': for (const g of R.gems) g.to = P; sfx.pick(); break;
     case 'bomb': {
       R.flashT = 0.35; sfx.boom(); vibrate(80);
@@ -626,7 +640,7 @@ function collectPickup(p) {
       }
       break;
     }
-    case 'ice': R.freezeT = 8; sfx.pick(); banner('적들이 얼어붙었다!', '#90e0ff', 1.6); break;
+    case 'ice': R.freezeT = 8; sfx.freeze(); banner('적들이 얼어붙었다!', '#90e0ff', 1.6); break;
     case 'chest': openChest(p.boss); break;
     case 'map': {
       const a = rand(0, TAU), d = rand(1500, 2500);
@@ -1046,6 +1060,7 @@ function update(dt) {
     use(P);
     if (P.revivals > 0) { P.revivals--; revive(P, 0.5); continue; }
     P.down = true; P.hp = 0; P.downT = 0; P.revP = 0;
+    if (R.players.length > 1) sfx.down();
     for (const Q of alivePlayers()) bannerTo(Q, `${P.idx + 1}P 쓰러짐! 곁에 서서 일으켜 주세요`, '#ff8090', 3);
   }
   use(R.me);
@@ -1705,5 +1720,6 @@ function frame(now) {
   if (run && hooks.guest) hooks.guest(dt);
   else if (state === 'play' && run && !hooks.holding()) update(dt);
   hooks.tick(dt);
+  musicTick();
   render(dt);
 }

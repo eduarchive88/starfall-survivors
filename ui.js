@@ -36,7 +36,9 @@ function show(id) {
   for (const s of screens) $(s).classList.toggle('on', s === id);
   $('pauseBtn').style.display = state === 'play' && !id ? 'block' : 'none';
 }
-function on(id, fn) { $(id).addEventListener('click', e => { sfx.click(); fn(e); }); }
+function on(id, fn) { $(id).addEventListener('click', e => { audio(); sfx.click(); fn(e); }); }
+// browsers only allow sound after a tap: unlock on the first one so the title music can start
+document.addEventListener('pointerdown', () => audio(), { once: true });
 
 // ============================================================
 // title / character select
@@ -290,11 +292,12 @@ on('bBook', () => { $('bookList').innerHTML = '<div class="dim center" style="fo
 on('bBookBack', showTitle);
 function togglesHTML() {
   const t = (k, label) => `<div class="toggle"><span>${label}</span><button data-k="${k}" class="${save[k] ? 'on' : ''}">${save[k] ? '켜짐' : '꺼짐'}</button></div>`;
-  return t('sound', '효과음') + t('nums', '피해 숫자 표시') + t('vibe', '진동');
+  return t('bgm', '배경음악') + t('sound', '효과음') + t('nums', '피해 숫자 표시') + t('vibe', '진동');
 }
 function bindToggles(root) {
   root.querySelectorAll('button[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k; save[k] = !save[k]; persist();
+    if (save[k] && (k === 'bgm' || k === 'sound')) audio();
     b.classList.toggle('on', save[k]); b.textContent = save[k] ? '켜짐' : '꺼짐';
     sfx.click();
   });
@@ -491,6 +494,7 @@ function showChest(items, count, g, title) {
   state = 'chest';
   input.active = false;
   sfx.chest(); vibrate(60);
+  if (items.some(i => i.kind === 'evo' || i.kind === 'evo2')) setTimeout(sfx.evo, 480);
   $('chestTitle').textContent = title || (items.some(i => i.kind === 'evo2') ? '진화 강화!' : items.some(i => i.kind === 'evo') ? '진화!' : count > 1 ? `보물상자 ×${count}!` : '보물상자!');
   $('chestItems').innerHTML = items.map(it => {
     if (it.kind === 'evo') { const W = WEAPONS[it.id]; return `<div class="card evo chest-item"><img class="ico" src="${weaponIcon(it.id, true)}" alt=""><div><div class="t gold-t">${W.evoName}<span class="tag">진화</span></div><div class="d">${W.evoDesc}</div></div></div>`; }
@@ -590,7 +594,7 @@ function gameOver(note) {
   $('bAgain').textContent = NET.role ? '방으로' : R.nextSi !== R.si ? '다음 스테이지' : '다시 하기';
   $('bMenu').textContent = NET.role ? '방 나가기' : '메인으로';
   show('result');
-  sfx.boss();
+  if (R.cleared) sfx.win(); else sfx.lose();
 }
 on('bAgain', () => { if (NET.role) showLobby(); else startRun(run.char.id, run.nextSi); });
 on('bMenu', () => { if (NET.role) netLeave(); showTitle(); });

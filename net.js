@@ -603,14 +603,14 @@ function holdLine(kind, idx) {
 
 // sounds: on the host, personal sounds (gems, coins, hurt…) only play for whoever triggered them;
 // everything else is also forwarded to the guest
-const PERSONAL_SFX = new Set(['gem', 'coin', 'pick', 'hurt', 'chest', 'level']);
+const PERSONAL_SFX = new Set(['gem', 'coin', 'pick', 'heal', 'hurt', 'chest', 'level']);
 const sfxSent = new Set();
 for (const k of Object.keys(sfx)) {
   const f = sfx[k];
   sfx[k] = () => {
     if (NETQ.on && run && run.players) {
       const P = run.player, mine = P === run.me, personal = PERSONAL_SFX.has(k);
-      if (k !== 'click') {
+      if (k !== 'click' && k !== 'evo') { // evo plays from the chest screen, already on the right phone
         if (!personal) { if (!sfxSent.has(k)) { sfxSent.add(k); netEv(['s', k]); } }
         else if (!mine && P.ctrl === 'remote') { const key = k + P.slot; if (!sfxSent.has(key)) { sfxSent.add(key); netEv(['@', P.slot, ['s', k]]); } }
       }

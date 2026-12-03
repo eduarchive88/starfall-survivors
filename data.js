@@ -18,7 +18,7 @@ const SAVE_KEY = 'starfall-survivors-v1';
 function loadSave() {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { /* ignore */ }
-  const d = { gold: 0, power: {}, chars: { knight: true, mage: true, rogue: true }, best: {}, clears: {}, stages: {}, stage: 0, hard: {}, hardSel: false, sound: true, bgm: true, nums: true, vibe: true, runs: 0, kills: 0, lastChar: 'knight', slots: 0, supply: 0 };
+  const d = { gold: 0, power: {}, chars: { knight: true, mage: true, rogue: true }, best: {}, clears: {}, stages: {}, stage: 0, hard: {}, hardSel: false, fast: false, sound: true, bgm: true, nums: true, vibe: true, runs: 0, kills: 0, lastChar: 'knight', slots: 0, supply: 0 };
   return Object.assign(d, s || {});
 }
 let save = loadSave();

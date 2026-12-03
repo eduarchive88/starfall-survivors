@@ -1720,7 +1720,11 @@ function frame(now) {
   const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
   if (run && hooks.guest) hooks.guest(dt);
-  else if (state === 'play' && run && !hooks.holding()) update(dt);
+  else if (state === 'play' && run && !hooks.holding()) {
+    update(dt);
+    // 2x speed: a second simulation step per frame (stops if that first step opened a level-up / chest / result)
+    if (save.fast && !NET.role && state === 'play') update(dt);
+  }
   hooks.tick(dt);
   musicTick();
   render(dt);

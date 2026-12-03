@@ -35,7 +35,11 @@ const screens = ['title', 'chars', 'stages', 'shop', 'book', 'settings', 'levelu
 function show(id) {
   for (const s of screens) $(s).classList.toggle('on', s === id);
   $('pauseBtn').style.display = state === 'play' && !id ? 'block' : 'none';
+  // 2x speed: solo only (in co-op every phone has to run at the same pace)
+  $('speedBtn').style.display = state === 'play' && !id && !NET.role ? 'block' : 'none';
+  speedLabel();
 }
+function speedLabel() { const b = $('speedBtn'); b.textContent = save.fast ? '2x' : '1x'; b.classList.toggle('on', !!save.fast); }
 function on(id, fn) { $(id).addEventListener('click', e => { audio(); sfx.click(); fn(e); }); }
 // browsers only allow sound after a tap: unlock on the first one so the title music can start
 document.addEventListener('pointerdown', () => audio(), { once: true });
@@ -554,6 +558,7 @@ function resume() {
   if (NET.role === 'guest') netSend({ t: 'hold', on: false });
 }
 $('pauseBtn').addEventListener('click', openPause);
+$('speedBtn').addEventListener('click', () => { save.fast = !save.fast; persist(); speedLabel(); sfx.click(); });
 on('bResume', resume);
 on('bQuit', () => {
   const msg = NET.role === 'host' ? '이번 판을 끝낼까요? 동료의 게임도 함께 끝나요. 모은 골드는 받아요.'
